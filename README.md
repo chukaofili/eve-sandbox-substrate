@@ -296,7 +296,7 @@ SUBSTRATE_ENV_URL=http://127.0.0.1:7777 SUBSTRATE_TEMPLATE=eve-base npm test
 
 `proto/` is copied from ate-env at the commit in [`docker/Dockerfile`](docker/Dockerfile). When you update one, update the other and run `npm run generate`.
 
-To release, set the version in `package.json` and push a matching tag, such as `v0.1.0`.
+To release, set the version with `npm version <version> --no-git-tag-version`, merge it, then push a matching tag, such as `v1.0.0`. That publishes to npm and creates the GitHub release.
 
 ## License
 
