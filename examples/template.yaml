@@ -1,0 +1,22 @@
+# kubectl ate create actor-template -f template.yaml
+# A template can't be changed, so give each new image a new name.
+metadata:
+  atespace: ate-env
+  name: eve-base
+containers:
+  - name: guest
+    # Substrate needs a digest, not a tag.
+    image: ghcr.io/chukaofili/eve-sandbox-base@sha256:<digest>
+    command: ["/usr/local/bin/ate-env-guest", "-workspace", "/"]
+    wakeupProbe:
+      httpGet:
+        path: /readyz
+        port: 80
+      timeoutSeconds: 30
+resources:
+  limits:
+    cpuMillicores: "500"
+    memoryBytes: "1073741824"
+snapshotConfig:
+  # Keeps files, not running processes, which eve doesn't expect to survive.
+  preferredFidelity: SNAPSHOT_FIDELITY_ROOTFS
