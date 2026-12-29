@@ -180,6 +180,8 @@ import { defineSandbox } from "eve/sandbox";
 
 export const environment = SubstrateSandbox.environment({
   template: "eve-base",
+  // The URL of the ate-env-api service you installed in step 3.
+  // Format: http://<service>.<namespace>.svc.cluster.local:<port>
   url: "http://ate-env-api.ate-env.svc.cluster.local:7777",
 });
 
