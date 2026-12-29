@@ -22,4 +22,5 @@ jobs:
       - run: npm pack
       - name: Check the generated code is up to date
         run: npm run generate && git diff --exit-code
+      - run: docker build --target ate-env-api docker
       - run: docker build --target eve-sandbox-base docker
