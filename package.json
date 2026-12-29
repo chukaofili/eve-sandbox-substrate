@@ -1,6 +1,6 @@
 {
   "name": "@chukaofili/eve-sandbox-substrate",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Sandbox provider for eve, Vercel's open-source agent framework. Runs each chat in its own Agent Substrate (gVisor) sandbox on Kubernetes.",
   "keywords": [
     "eve",
