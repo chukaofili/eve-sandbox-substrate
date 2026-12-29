@@ -2,7 +2,7 @@
 
 # eve-sandbox-substrate
 
-**Give every chat with your [eve](https://eve.dev) agent its own sandbox on Kubernetes.**
+**The [Agent Substrate](https://github.com/agent-substrate/substrate) sandbox provider for [eve](https://eve.dev). Give every chat with your AI agent its own sandbox on Kubernetes.**
 
 [![CI](https://github.com/chukaofili/eve-sandbox-substrate/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/chukaofili/eve-sandbox-substrate/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-Apache_2.0-blue.svg)](LICENSE)
@@ -14,7 +14,7 @@
 
 ---
 
-This package connects [eve](https://eve.dev), the open-source agent framework, to [Agent Substrate](https://github.com/agent-substrate/substrate), which runs the sandboxes.
+This package connects [eve](https://eve.dev), Vercel's open-source agent framework, to [Agent Substrate](https://github.com/agent-substrate/substrate), which runs isolated gVisor sandboxes on your own Kubernetes cluster.
 
 - **Separate:** each chat has its own files and processes.
 - **Cheap when idle:** a quiet chat's sandbox is suspended, and wakes with its files when the chat comes back.

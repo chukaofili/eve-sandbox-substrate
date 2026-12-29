@@ -1,19 +1,33 @@
 {
   "name": "@chukaofili/eve-sandbox-substrate",
   "version": "1.0.0",
-  "description": "Agent Substrate sandboxes for eve, the open-source agent framework. One per chat.",
+  "description": "Sandbox provider for eve, Vercel's open-source agent framework. Runs each chat in its own Agent Substrate (gVisor) sandbox on Kubernetes.",
   "keywords": [
     "eve",
-    "agent-substrate",
+    "vercel-eve",
+    "eve-sandbox",
     "sandbox",
+    "sandbox-provider",
+    "agent-sandbox",
+    "agent-substrate",
+    "ai-agents",
+    "agents",
+    "agent-framework",
+    "code-execution",
     "gvisor",
-    "kubernetes"
+    "kubernetes",
+    "k8s",
+    "self-hosted",
+    "vercel"
   ],
   "license": "Apache-2.0",
+  "author": "Chuka Ofili (https://github.com/chukaofili)",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/chukaofili/eve-sandbox-substrate.git"
   },
+  "homepage": "https://github.com/chukaofili/eve-sandbox-substrate#readme",
+  "bugs": "https://github.com/chukaofili/eve-sandbox-substrate/issues",
   "type": "module",
   "exports": {
     ".": {
