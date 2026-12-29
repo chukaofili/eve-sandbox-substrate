@@ -1,0 +1,36 @@
+# kubectl apply -f worker-pool.yaml
+# The pods that awake sandboxes run in. Raise `replicas` for more chats at once.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: ate-workers
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: sandbox-worker
+  namespace: ate-workers
+automountServiceAccountToken: false
+---
+apiVersion: ate.dev/v1
+kind: WorkerPool
+metadata:
+  name: sandboxes
+  namespace: ate-workers
+spec:
+  replicas: 2
+  # Use the same version as your Substrate install.
+  workerImage: ghcr.io/agent-substrate/substrate/ateworker-gvisor:v1.1.0
+  sandboxClasses:
+    - name: gvisor
+      configRef:
+        name: gvisor-default
+  template:
+    serviceAccountName: sandbox-worker
+    resources:
+      requests:
+        cpu: 250m
+        memory: 1Gi
+      limits:
+        cpu: "2"
+        memory: 6Gi

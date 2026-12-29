@@ -1,21 +1,160 @@
+<div align="center">
+
 # eve-sandbox-substrate
 
-An [eve](https://eve.dev) sandbox provider for [Agent Substrate](https://github.com/agent-substrate/substrate). Each chat gets its own sandbox. It's suspended when the chat goes quiet, woken with its files when the chat comes back, and deleted when the chat ends.
+**Give every chat with your [eve](https://eve.dev) agent its own sandbox on Kubernetes.**
+
+[![CI](https://github.com/chukaofili/eve-sandbox-substrate/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/chukaofili/eve-sandbox-substrate/actions/workflows/ci.yml)
+[![License](https://img.shields.io/badge/license-Apache_2.0-blue.svg)](LICENSE)
+[![Node](https://img.shields.io/badge/node-%E2%89%A5_24-339933.svg)](https://nodejs.org)
+
+[Get started](#get-started) · [Options](#options) · [Custom images](#use-your-own-sandbox-image) · [Security](#security) · [Troubleshooting](#troubleshooting)
+
+</div>
+
+---
+
+This package connects eve to [Agent Substrate](https://github.com/agent-substrate/substrate), which runs the sandboxes.
+
+- **Separate:** each chat has its own files and processes.
+- **Cheap when idle:** a quiet chat's sandbox is suspended, and wakes with its files when the chat comes back.
+- **Cleaned up:** when a chat ends, its sandbox is deleted.
 
 ```
-your agent → this package → ate-env-api → Substrate → one sandbox per chat
+your agent  →  this package  →  ate-env-api  →  Substrate  →  one sandbox per chat
 ```
 
-It talks to Substrate through [ate-env](https://github.com/agent-substrate/env), which is alpha, so expect changes.
+## Get started
 
-## Use it
+Work through these in order. Skip any you already have.
+
+| Step | What you need | Don't have it? |
+| :---: | --- | --- |
+| **1** | A running Kubernetes cluster, version 1.36 or later | [Get a cluster](#step-1-kubernetes) |
+| **2** | Agent Substrate, with a worker pool | [Install Substrate](#step-2-agent-substrate) |
+| **3** | ate-env-api, the server this package talks to | [Set up ate-env-api](#step-3-ate-env-api) |
+| **4** | A template that says what a sandbox looks like | [Create a template](#step-4-sandbox-template) |
+| **5** | This package in your eve agent | [Connect your agent](#step-5-your-agent) |
+
+Steps 1 to 4 are done once per cluster. After that, a new agent only needs step 5 and [permission to connect](#security).
+
+---
+
+### Step 1: Kubernetes
+
+You need Kubernetes **1.36 or later**. On 1.36 you also have to turn on some features, which are listed in [Substrate's cluster requirements](https://github.com/agent-substrate/substrate/blob/main/docs/guides/operator-install.md#cluster-requirements). They're on by default from 1.37.
+
+**Don't have a cluster?** To try it on your computer, Substrate's [quickstart](https://github.com/agent-substrate/substrate#quickstart-development) creates a local one and installs Substrate on it.
+
+**Check it:**
+
+```sh
+kubectl version
+```
+
+### Step 2: Agent Substrate
+
+**Don't have Substrate?** Pick the guide that fits:
+
+- [Quickstart](https://github.com/agent-substrate/substrate#quickstart-development), for a local cluster
+- [Helm chart](https://github.com/agent-substrate/substrate/tree/main/charts/substrate#install), for any cluster
+- [Google Kubernetes Engine](https://docs.cloud.google.com/kubernetes-engine/ai-ml/install-overview-substrate)
+
+You also need the `kubectl ate` command. Download `kubectl-ate` from [Substrate's releases](https://github.com/agent-substrate/substrate/releases) and put it on your `PATH`.
+
+**Don't have a worker pool?** Workers are the pods that awake sandboxes run in. Clone this repo, set the version in [`examples/worker-pool.yaml`](examples/worker-pool.yaml) to match your Substrate, and apply it:
+
+```sh
+git clone https://github.com/chukaofili/eve-sandbox-substrate.git
+cd eve-sandbox-substrate
+kubectl apply -f examples/worker-pool.yaml
+```
+
+**Check it.** You should see at least one active worker:
+
+```sh
+kubectl ate get workers
+```
+
+### Step 3: ate-env-api
+
+[ate-env-api](https://github.com/agent-substrate/env) creates sandboxes and passes commands to them. It's part of the Agent Substrate project. You run one per cluster, and all the agents you trust can share it.
+
+Run these commands from a clone of this repo.
+
+**1. Build the images** and push them to a registry your cluster can pull from:
+
+```sh
+export REGISTRY=registry.example.com
+
+docker build --platform linux/amd64 --target ate-env-api -t $REGISTRY/ate-env-api:1.0.0 --push docker
+docker build --platform linux/amd64 --target eve-sandbox-base -t $REGISTRY/eve-sandbox-base:1.0.0 --push docker
+```
+
+The first is the server. The second is the sandbox image, which you use in step 4. If your nodes are ARM, use `linux/arm64`.
+
+**2. Let it through Substrate's router.** Add this to your Substrate Helm values, and keep what's already in the list:
+
+```yaml
+atenetRouter:
+  ingressAllowedSPIFFEIDs:
+    - spiffe://cluster.local/ns/ate-env/sa/ate-env-api
+```
+
+**3. Give it a place to keep sandboxes**, called an atespace, and access to it. Do this before you start the server, or it will crash:
+
+```sh
+kubectl ate create atespace ate-env
+kubectl ate create access-policy -a ate-env -f examples/access-policy.yaml
+```
+
+**4. Start it.** In [`examples/ate-env-api.yaml`](examples/ate-env-api.yaml), set your image and replace `my-agent` with your agent's namespace and pod label. Then run:
+
+```sh
+kubectl apply -f examples/ate-env-api.yaml
+```
+
+**Check it:**
+
+```sh
+kubectl -n ate-env rollout status deployment/ate-env-api
+```
+
+### Step 4: Sandbox template
+
+A template sets the image, CPU and memory each sandbox gets.
+
+**1. Get your sandbox image's digest.** Substrate needs a digest, not a tag:
+
+```sh
+docker buildx imagetools inspect $REGISTRY/eve-sandbox-base:1.0.0 --format '{{.Manifest.Digest}}'
+```
+
+**2. Create the template.** Put your image and its digest in [`examples/template.yaml`](examples/template.yaml), then run:
+
+```sh
+kubectl ate create actor-template -f examples/template.yaml
+```
+
+**Check it.** `eve-base` should be listed, with nothing under `ERROR`:
+
+```sh
+kubectl ate get actor-templates -a ate-env
+```
+
+A template can't be changed later. For a new image, create a template with a new name.
+
+### Step 5: Your agent
+
+**1. Install the package** in your eve project:
 
 ```sh
 npm install @chukaofili/eve-sandbox-substrate
 ```
 
+**2. Use it** in `agent/sandbox.ts`:
+
 ```ts
-// agent/sandbox.ts
 import { SubstrateSandbox } from "@chukaofili/eve-sandbox-substrate";
 import { defineSandbox } from "eve/sandbox";
 
@@ -27,100 +166,49 @@ export const environment = SubstrateSandbox.environment({
 export default defineSandbox(() => environment.open());
 ```
 
-| Option | What it does | Default |
-| --- | --- | --- |
-| `template` | The Substrate actor template sandboxes start from. It sets the image, CPU and memory. | Required |
-| `url` | The ate-env-api address. | `SUBSTRATE_ENV_URL` |
-| `atespace` | The atespace that holds the template and the sandboxes. | `ate-env` |
-| `idleTimeoutMs` | How long a quiet chat keeps its sandbox awake. `false` never suspends it. | 5 minutes |
-
-eve's `prepare` option isn't supported. Put tools in the sandbox image instead.
-
-## Set up your cluster
-
-This package is only the client. Your cluster also has to run **ate-env-api**, the server that creates sandboxes and passes commands to them. It's part of the Agent Substrate project. You run it once per cluster, and every agent you trust can share it.
-
-You need [Agent Substrate](https://github.com/agent-substrate/substrate) with a gVisor worker pool, its `kubectl ate` plugin, Docker, and a container registry your cluster can pull from. Run these commands from a clone of this repo.
-
-### Build the images
-
-This repo doesn't publish images. Build them from [`docker/Dockerfile`](docker/Dockerfile) and push them to your own registry:
+**Check it.** Ask your agent to run a command, then look for its sandbox:
 
 ```sh
-export REGISTRY=registry.example.com
-docker build --platform linux/amd64 --target ate-env-api -t $REGISTRY/ate-env-api:1.0.0 --push docker
-docker build --platform linux/amd64 --target eve-sandbox-base -t $REGISTRY/eve-sandbox-base:1.0.0 --push docker
+kubectl ate get actors -a ate-env
 ```
 
-- `ate-env-api` is the server.
-- `eve-sandbox-base` is the machine each chat gets. To use your own instead, see [Bring your own sandbox image](#bring-your-own-sandbox-image).
-
-Use `linux/arm64` if your nodes are ARM. Both images are built from ate-env's source at a fixed commit, which you can change with `--build-arg ATE_ENV_COMMIT=<commit>` to match your Substrate version.
-
-Then get the sandbox image's digest, which you need below:
-
-```sh
-docker buildx imagetools inspect $REGISTRY/eve-sandbox-base:1.0.0 --format '{{.Manifest.Digest}}'
-```
-
-### Deploy
-
-1. Let ate-env-api through Substrate's router. Add it to the list in your Substrate Helm values, and keep what's already there:
-
-   ```yaml
-   atenetRouter:
-     ingressAllowedSPIFFEIDs:
-       - spiffe://cluster.local/ns/ate-env/sa/ate-env-api
-   ```
-
-2. Create the atespace that holds the sandboxes, and give ate-env-api access to it. Do this before the next step, or ate-env-api can't start:
-
-   ```sh
-   kubectl ate create atespace ate-env
-   kubectl ate create access-policy -a ate-env -f examples/access-policy.yaml
-   ```
-
-3. In `examples/ate-env-api.yaml`, set your image, and replace `my-agent` with your agent's namespace and pod label. If your registry is private, add `imagePullSecrets` too. Then start ate-env-api:
-
-   ```sh
-   kubectl apply -f examples/ate-env-api.yaml
-   kubectl -n ate-env rollout status deployment/ate-env-api
-   ```
-
-4. In `examples/template.yaml`, set your image and its digest. Substrate pulls this one itself, so a private registry's login goes in your Substrate setup. Then create the template:
-
-   ```sh
-   kubectl ate create actor-template -f examples/template.yaml
-   ```
-
-Your agent can now use `http://ate-env-api.ate-env.svc.cluster.local:7777` as its `url`. To reach it from your computer:
+**Running your agent on your computer?** Forward the port, and set `url` to `http://127.0.0.1:7777`:
 
 ```sh
 kubectl -n ate-env port-forward svc/ate-env-api 7777
 ```
 
-Things to know:
+---
 
-- **ate-env-api doesn't check who is calling.** Anyone who can reach it and knows a sandbox's id can read, change or delete that sandbox. The NetworkPolicy in `ate-env-api.yaml` decides who gets in, so your cluster's network plugin must enforce NetworkPolicies. Never expose ate-env-api outside the cluster.
-- **Sandboxes have no internet access** until you give them a Substrate egress policy.
-- **Awake sandboxes share your worker pool.** Size it for the number of chats you expect at once.
+## Options
 
-## Bring your own sandbox image
+| Option | What it does | Default |
+| --- | --- | --- |
+| `template` | The template new sandboxes start from | Required |
+| `url` | The address of ate-env-api | `SUBSTRATE_ENV_URL` |
+| `atespace` | The atespace that holds the template and the sandboxes | `ate-env` |
+| `idleTimeoutMs` | How long a quiet chat keeps its sandbox awake, in milliseconds. `false` never suspends it. | `300000` (5 minutes) |
 
-The `eve-sandbox-base` image you built has bash, curl, git, jq, Node.js, Python and ripgrep. Add to it:
+eve's `prepare` option isn't supported. Put your tools in the sandbox image instead.
+
+## Use your own sandbox image
+
+The base image has bash, curl, git, jq, Node.js, Python and ripgrep.
+
+**To add tools,** build on top of it:
 
 ```dockerfile
 FROM registry.example.com/eve-sandbox-base:1.0.0
 RUN apt-get update && apt-get install -y ffmpeg
 ```
 
-Or start from any image with `bash`. First build and push the program that runs commands for ate-env:
+**To start from another image,** it needs `bash` and the small program that runs commands for ate-env. Build and push that program first:
 
 ```sh
 docker build --platform linux/amd64 --target ate-env-guest -t $REGISTRY/ate-env-guest:1.0.0 --push docker
 ```
 
-Then copy it into your image:
+Then copy it in. Keep everything after the `FROM` line as it is here, apart from your registry:
 
 ```dockerfile
 FROM python:3.14-slim
@@ -131,9 +219,43 @@ WORKDIR /workspace
 CMD ["ate-env-guest", "-workspace", "/"]
 ```
 
-`/workspace`, `HOME=/root` and `-workspace /` are required. Then create a template that points to your image by digest, and pass its name as `template`.
+Push your image, [create a template](#step-4-sandbox-template) for it, and use that template's name in `template`.
 
-## Develop
+## Security
+
+> [!WARNING]
+> ate-env-api doesn't check who is calling. Anyone who can reach it and knows a sandbox's id can read, change or delete that sandbox. Never expose it outside your cluster.
+
+**Choose who can connect.** The NetworkPolicy at the end of [`examples/ate-env-api.yaml`](examples/ate-env-api.yaml) lists the agents allowed in. To add another, add an entry under `from`:
+
+```yaml
+- namespaceSelector:
+    matchLabels:
+      kubernetes.io/metadata.name: another-agent
+  podSelector:
+    matchLabels:
+      app: another-agent
+```
+
+This only works if your cluster's network plugin enforces NetworkPolicies. Only let in agents you trust with each other's sandboxes.
+
+**Sandboxes have no internet access** until you give them a [Substrate egress policy](https://github.com/agent-substrate/substrate/blob/main/docs/guides/egress-traffic.md).
+
+## Troubleshooting
+
+| Problem | Likely cause |
+| --- | --- |
+| ate-env-api keeps crashing with `PermissionDenied` | The atespace or access policy is missing. See [step 3](#step-3-ate-env-api). |
+| ate-env-api can't pull its image | Your registry is private. Add `imagePullSecrets` to the Deployment. |
+| The template shows an image error | Substrate pulls sandbox images itself, so a private registry's login goes in your Substrate setup. |
+| Your agent can't connect to ate-env-api | The agent isn't in the [NetworkPolicy](#security), or its own policy blocks port 7777. |
+| Sandboxes are created, but commands fail | ate-env-api isn't in the [router's allowed list](#step-3-ate-env-api). |
+| New sandboxes don't start when many chats are active | The workers are full. Raise `replicas` in your worker pool. |
+| `npm install` or `git clone` fails in a sandbox | Sandboxes have [no internet access](#security) by default. |
+
+ate-env is alpha, and the images are built from one fixed commit of it. If it doesn't match your Substrate version, build them with `--build-arg ATE_ENV_COMMIT=<commit>`.
+
+## Contributing
 
 ```sh
 npm install
@@ -149,8 +271,8 @@ SUBSTRATE_ENV_URL=http://127.0.0.1:7777 SUBSTRATE_TEMPLATE=eve-base npm test
 
 `proto/` is copied from ate-env at the commit in [`docker/Dockerfile`](docker/Dockerfile). When you update one, update the other and run `npm run generate`.
 
-To release, set the version in `package.json`, then push a matching tag such as `v0.1.0`. That publishes the npm package.
+To release, set the version in `package.json` and push a matching tag, such as `v0.1.0`.
 
 ## License
 
-Apache-2.0. `proto/` and `src/gen/` come from [ate-env](https://github.com/agent-substrate/env), copyright Google LLC and the Agent Substrate Authors.
+[Apache-2.0](LICENSE). `proto/` and `src/gen/` come from [ate-env](https://github.com/agent-substrate/env), copyright Google LLC and the Agent Substrate Authors.
