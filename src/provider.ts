@@ -1,6 +1,4 @@
 import { createHash } from "node:crypto";
-import { readdir, readFile } from "node:fs/promises";
-import { join, posix, relative, sep } from "node:path";
 
 import { Code, ConnectError } from "@connectrpc/connect";
 import type { SandboxSession } from "eve/sandbox";
@@ -14,6 +12,7 @@ import {
 
 import { createClients, headersFor, type SandboxRef } from "./client.js";
 import { connect } from "./connection.js";
+import { collectSeedFiles, type SeedFile } from "./seed.js";
 
 export interface SubstrateOptions extends SandboxIdleTimeoutOption {
   /** The ate-env-api address. Defaults to the `SUBSTRATE_ENV_URL` environment variable. */
@@ -27,11 +26,8 @@ export interface SubstrateOptions extends SandboxIdleTimeoutOption {
 /** What `eve build` saves for new sandboxes: their template and the agent's files. */
 type Artifact = {
   readonly template: string;
-  readonly files: readonly { readonly path: string; readonly base64: string }[];
+  readonly files: readonly SeedFile[];
 };
-
-// eve reads skills from `$HOME`, which every sandbox image must set to /root.
-const SEED_TARGETS = { workspace: "/workspace", skills: "/root/.agents/skills" };
 
 /** Gives each chat its own Agent Substrate sandbox, through ate-env. */
 export const SubstrateSandbox: SandboxProvider<SubstrateOptions, undefined, SandboxSession> = defineSandboxProvider({
@@ -70,17 +66,10 @@ export const SubstrateSandbox: SandboxProvider<SubstrateOptions, undefined, Sand
     });
 
     return {
-      // The template's image holds the tools. This only collects the agent's
-      // files, so a `prepare` callback on the environment never runs.
+      // The template's image holds the tools. This only collects the agent's files.
       async prepare(ctx): Promise<Artifact> {
-        const directory = await ctx.resourcesDirectory();
-        if (!ctx.isEmpty && directory === undefined) {
-          throw new Error("SubstrateSandbox can't run a prepare step. Put tools in the sandbox image.");
-        }
-        return {
-          template: options.template,
-          files: directory === undefined ? [] : await readSeedFiles(directory),
-        };
+        const files = await collectSeedFiles((connection) => ctx.populate(connection));
+        return { template: options.template, files };
       },
 
       async start(ctx, _options: undefined, artifact) {
@@ -134,23 +123,4 @@ export const SubstrateSandbox: SandboxProvider<SubstrateOptions, undefined, Sand
 
 function isCode(error: unknown, code: Code) {
   return error instanceof ConnectError && error.code === code;
-}
-
-/** Reads the agent's workspace and skill files, addressed by their path in the sandbox. */
-async function readSeedFiles(directory: string) {
-  const entries = await readdir(directory, { recursive: true, withFileTypes: true });
-  return Promise.all(
-    entries
-      .filter((entry) => entry.isFile())
-      .map(async (entry) => {
-        const source = join(entry.parentPath, entry.name);
-        const [kind, ...rest] = relative(directory, source).split(sep);
-        const root = SEED_TARGETS[kind as keyof typeof SEED_TARGETS];
-        if (!root) throw new Error(`Unexpected agent file ${source}`);
-        return {
-          path: posix.join(root, ...rest),
-          base64: (await readFile(source)).toString("base64"),
-        };
-      }),
-  );
 }
