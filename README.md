@@ -36,36 +36,51 @@ export default defineSandbox(() => environment.open());
 
 eve's `prepare` option isn't supported. Put tools in the sandbox image instead.
 
-## What your cluster needs
+## Set up your cluster
 
-1. Agent Substrate, with a gVisor worker pool. Every awake sandbox uses a share of its workers, so size it for the chats you expect.
-2. ate-env-api, from `ghcr.io/chukaofili/ate-env-api`. Its service account needs the `editor` role on the `ate-env` atespace **before it starts**, and on any other atespace you use. See [ate-env's docs](https://github.com/agent-substrate/env) for deploying it.
-3. An actor template. Start from [`examples/template.yaml`](examples/template.yaml).
+This package is only the client. Your cluster also has to run **ate-env-api**, the server that creates sandboxes and passes commands to them. It's part of the Agent Substrate project. You run it once per cluster, and every agent you trust can share it.
 
-**ate-env-api doesn't check who is calling.** Anyone who can reach it and knows a sandbox's id can read, change or delete that sandbox. Use a NetworkPolicy that admits only agents you trust:
+You need [Agent Substrate](https://github.com/agent-substrate/substrate) with a gVisor worker pool, and its `kubectl ate` plugin. The files below are in [`examples/`](examples).
 
-```yaml
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata:
-  name: ate-env-api
-  namespace: ate-env
-spec:
-  podSelector:
-    matchLabels:
-      app.kubernetes.io/name: ate-env-api
-  policyTypes: ["Ingress"]
-  ingress:
-    - from:
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: my-agent
-          podSelector:
-            matchLabels:
-              app: my-agent
-      ports:
-        - port: 7777
+1. Let ate-env-api through Substrate's router. Add it to the list in your Substrate Helm values, and keep what's already there:
+
+   ```yaml
+   atenetRouter:
+     ingressAllowedSPIFFEIDs:
+       - spiffe://cluster.local/ns/ate-env/sa/ate-env-api
+   ```
+
+2. Create the atespace that holds the sandboxes, and give ate-env-api access to it. Do this before the next step, or ate-env-api can't start:
+
+   ```sh
+   kubectl ate create atespace ate-env
+   kubectl ate create access-policy -a ate-env -f examples/access-policy.yaml
+   ```
+
+3. In `examples/ate-env-api.yaml`, replace `my-agent` with your agent's namespace and pod label. Then start ate-env-api:
+
+   ```sh
+   kubectl apply -f examples/ate-env-api.yaml
+   kubectl -n ate-env rollout status deployment/ate-env-api
+   ```
+
+4. In `examples/template.yaml`, set the image digest. Then create the template:
+
+   ```sh
+   kubectl ate create actor-template -f examples/template.yaml
+   ```
+
+Your agent can now use `http://ate-env-api.ate-env.svc.cluster.local:7777` as its `url`. To reach it from your computer:
+
+```sh
+kubectl -n ate-env port-forward svc/ate-env-api 7777
 ```
+
+Things to know:
+
+- **ate-env-api doesn't check who is calling.** Anyone who can reach it and knows a sandbox's id can read, change or delete that sandbox. The NetworkPolicy in `ate-env-api.yaml` decides who gets in, so your cluster's network plugin must enforce NetworkPolicies. Never expose ate-env-api outside the cluster.
+- **Sandboxes have no internet access** until you give them a Substrate egress policy.
+- **Awake sandboxes share your worker pool.** Size it for the number of chats you expect at once.
 
 ## Bring your own sandbox image
 

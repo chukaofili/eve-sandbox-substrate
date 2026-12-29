@@ -1,0 +1,6 @@
+# kubectl ate create access-policy -a ate-env -f access-policy.yaml
+# Lets ate-env-api manage sandboxes in the ate-env atespace, and nowhere else.
+bindings:
+  - role: editor
+    members:
+      - user:system:serviceaccount:ate-env:ate-env-api
