@@ -1,7 +1,7 @@
 {
   "name": "@chukaofili/eve-sandbox-substrate",
   "version": "0.1.0",
-  "description": "Agent Substrate sandboxes for eve agents, one per chat.",
+  "description": "Agent Substrate sandboxes for eve, the open-source agent framework. One per chat.",
   "keywords": ["eve", "agent-substrate", "sandbox", "gvisor", "kubernetes"],
   "license": "Apache-2.0",
   "repository": {

@@ -14,7 +14,7 @@
 
 ---
 
-This package connects eve to [Agent Substrate](https://github.com/agent-substrate/substrate), which runs the sandboxes.
+This package connects [eve](https://eve.dev), the open-source agent framework, to [Agent Substrate](https://github.com/agent-substrate/substrate), which runs the sandboxes.
 
 - **Separate:** each chat has its own files and processes.
 - **Cheap when idle:** a quiet chat's sandbox is suspended, and wakes with its files when the chat comes back.
@@ -34,7 +34,7 @@ Work through these in order. Skip any you already have.
 | **2** | Agent Substrate, with a worker pool | [Install Substrate](#step-2-agent-substrate) |
 | **3** | ate-env-api, the server this package talks to | [Set up ate-env-api](#step-3-ate-env-api) |
 | **4** | A template that says what a sandbox looks like | [Create a template](#step-4-sandbox-template) |
-| **5** | This package in your eve agent | [Connect your agent](#step-5-your-agent) |
+| **5** | This package in your [eve](https://eve.dev) agent | [Connect your agent](#step-5-your-agent) |
 
 Steps 1 to 4 are done once per cluster. After that, a new agent only needs step 5 and [permission to connect](#security).
 
