@@ -82,18 +82,36 @@ kubectl ate get workers
 
 Run these commands from a clone of this repo.
 
-**1. Build the images** and push them to a registry your cluster can pull from:
+**1. Choose your registry.** This is where your images will live. Set it to your registry's address plus your username or organization:
 
 ```sh
-export REGISTRY=registry.example.com
+export REGISTRY=docker.io/my-org
+```
 
+| Registry | `REGISTRY` |
+| --- | --- |
+| Docker Hub | `docker.io/my-org` |
+| GitHub | `ghcr.io/my-org` |
+| Google Cloud | `us-docker.pkg.dev/my-project/my-repo` |
+| AWS | `123456789012.dkr.ecr.us-east-1.amazonaws.com` |
+| Your own | `registry.example.com` |
+
+Log in to it with `docker login`, then put it in the example files:
+
+```sh
+sed -i.bak "s|registry.example.com|$REGISTRY|" examples/*.yaml && rm examples/*.bak
+```
+
+**2. Build the images** and push them:
+
+```sh
 docker build --platform linux/amd64 --target ate-env-api -t $REGISTRY/ate-env-api:1.0.0 --push docker
 docker build --platform linux/amd64 --target eve-sandbox-base -t $REGISTRY/eve-sandbox-base:1.0.0 --push docker
 ```
 
-The first is the server. The second is the sandbox image, which you use in step 4. If your nodes are ARM, use `linux/arm64`.
+The first is the server. The second is the sandbox image, which you use in step 4. If your nodes are ARM, use `linux/arm64`. On AWS, create the two repositories first.
 
-**2. Let it through Substrate's router.** Add this to your Substrate Helm values, and keep what's already in the list:
+**3. Let it through Substrate's router.** Add this to your Substrate Helm values, and keep what's already in the list:
 
 ```yaml
 atenetRouter:
@@ -101,14 +119,14 @@ atenetRouter:
     - spiffe://cluster.local/ns/ate-env/sa/ate-env-api
 ```
 
-**3. Give it a place to keep sandboxes**, called an atespace, and access to it. Do this before you start the server, or it will crash:
+**4. Give it a place to keep sandboxes**, called an atespace, and access to it. Do this before you start the server, or it will crash:
 
 ```sh
 kubectl ate create atespace ate-env
 kubectl ate create access-policy -a ate-env -f examples/access-policy.yaml
 ```
 
-**4. Start it.** In [`examples/ate-env-api.yaml`](examples/ate-env-api.yaml), set your image and replace `my-agent` with your agent's namespace and pod label. Then run:
+**5. Start it.** In [`examples/ate-env-api.yaml`](examples/ate-env-api.yaml), replace `my-agent` with your agent's namespace and pod label. Then run:
 
 ```sh
 kubectl apply -f examples/ate-env-api.yaml
@@ -127,12 +145,14 @@ A template sets the image, CPU and memory each sandbox gets.
 **1. Get your sandbox image's digest.** Substrate needs a digest, not a tag:
 
 ```sh
-docker buildx imagetools inspect $REGISTRY/eve-sandbox-base:1.0.0 --format '{{.Manifest.Digest}}'
+DIGEST=$(docker buildx imagetools inspect $REGISTRY/eve-sandbox-base:1.0.0 --format '{{.Manifest.Digest}}')
+echo $DIGEST
 ```
 
-**2. Create the template.** Put your image and its digest in [`examples/template.yaml`](examples/template.yaml), then run:
+**2. Create the template.** This puts the digest in [`examples/template.yaml`](examples/template.yaml) and creates it:
 
 ```sh
+sed -i.bak "s|sha256:<digest>|$DIGEST|" examples/template.yaml && rm examples/template.yaml.bak
 kubectl ate create actor-template -f examples/template.yaml
 ```
 
@@ -195,6 +215,8 @@ eve's `prepare` option isn't supported. Put your tools in the sandbox image inst
 
 The base image has bash, curl, git, jq, Node.js, Python and ripgrep.
 
+In these Dockerfiles, replace `registry.example.com` with your `REGISTRY`.
+
 **To add tools,** build on top of it:
 
 ```dockerfile
@@ -208,7 +230,7 @@ RUN apt-get update && apt-get install -y ffmpeg
 docker build --platform linux/amd64 --target ate-env-guest -t $REGISTRY/ate-env-guest:1.0.0 --push docker
 ```
 
-Then copy it in. Keep everything after the `FROM` line as it is here, apart from your registry:
+Then copy it in. Keep everything after the `FROM` line:
 
 ```dockerfile
 FROM python:3.14-slim
