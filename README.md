@@ -40,7 +40,30 @@ eve's `prepare` option isn't supported. Put tools in the sandbox image instead.
 
 This package is only the client. Your cluster also has to run **ate-env-api**, the server that creates sandboxes and passes commands to them. It's part of the Agent Substrate project. You run it once per cluster, and every agent you trust can share it.
 
-You need [Agent Substrate](https://github.com/agent-substrate/substrate) with a gVisor worker pool, and its `kubectl ate` plugin. The files below are in [`examples/`](examples).
+You need [Agent Substrate](https://github.com/agent-substrate/substrate) with a gVisor worker pool, its `kubectl ate` plugin, Docker, and a container registry your cluster can pull from. Run these commands from a clone of this repo.
+
+### Build the images
+
+This repo doesn't publish images. Build them from [`docker/Dockerfile`](docker/Dockerfile) and push them to your own registry:
+
+```sh
+export REGISTRY=registry.example.com
+docker build --platform linux/amd64 --target ate-env-api -t $REGISTRY/ate-env-api:1.0.0 --push docker
+docker build --platform linux/amd64 --target eve-sandbox-base -t $REGISTRY/eve-sandbox-base:1.0.0 --push docker
+```
+
+- `ate-env-api` is the server.
+- `eve-sandbox-base` is the machine each chat gets. To use your own instead, see [Bring your own sandbox image](#bring-your-own-sandbox-image).
+
+Use `linux/arm64` if your nodes are ARM. Both images are built from ate-env's source at a fixed commit, which you can change with `--build-arg ATE_ENV_COMMIT=<commit>` to match your Substrate version.
+
+Then get the sandbox image's digest, which you need below:
+
+```sh
+docker buildx imagetools inspect $REGISTRY/eve-sandbox-base:1.0.0 --format '{{.Manifest.Digest}}'
+```
+
+### Deploy
 
 1. Let ate-env-api through Substrate's router. Add it to the list in your Substrate Helm values, and keep what's already there:
 
@@ -57,14 +80,14 @@ You need [Agent Substrate](https://github.com/agent-substrate/substrate) with a 
    kubectl ate create access-policy -a ate-env -f examples/access-policy.yaml
    ```
 
-3. In `examples/ate-env-api.yaml`, replace `my-agent` with your agent's namespace and pod label. Then start ate-env-api:
+3. In `examples/ate-env-api.yaml`, set your image, and replace `my-agent` with your agent's namespace and pod label. If your registry is private, add `imagePullSecrets` too. Then start ate-env-api:
 
    ```sh
    kubectl apply -f examples/ate-env-api.yaml
    kubectl -n ate-env rollout status deployment/ate-env-api
    ```
 
-4. In `examples/template.yaml`, set the image digest. Then create the template:
+4. In `examples/template.yaml`, set your image and its digest. Substrate pulls this one itself, so a private registry's login goes in your Substrate setup. Then create the template:
 
    ```sh
    kubectl ate create actor-template -f examples/template.yaml
@@ -84,18 +107,24 @@ Things to know:
 
 ## Bring your own sandbox image
 
-`ghcr.io/chukaofili/eve-sandbox-base` has bash, curl, git, jq, Node.js, Python and ripgrep. Add to it:
+The `eve-sandbox-base` image you built has bash, curl, git, jq, Node.js, Python and ripgrep. Add to it:
 
 ```dockerfile
-FROM ghcr.io/chukaofili/eve-sandbox-base:0.1.0
+FROM registry.example.com/eve-sandbox-base:1.0.0
 RUN apt-get update && apt-get install -y ffmpeg
 ```
 
-Or start from any image with `bash`, and copy in the program that runs commands for ate-env:
+Or start from any image with `bash`. First build and push the program that runs commands for ate-env:
+
+```sh
+docker build --platform linux/amd64 --target ate-env-guest -t $REGISTRY/ate-env-guest:1.0.0 --push docker
+```
+
+Then copy it into your image:
 
 ```dockerfile
 FROM python:3.14-slim
-COPY --from=ghcr.io/chukaofili/ate-env-guest:0.1.0 /ate-env-guest /usr/local/bin/ate-env-guest
+COPY --from=registry.example.com/ate-env-guest:1.0.0 /ate-env-guest /usr/local/bin/ate-env-guest
 RUN mkdir -p /workspace
 ENV HOME=/root
 WORKDIR /workspace
@@ -120,7 +149,7 @@ SUBSTRATE_ENV_URL=http://127.0.0.1:7777 SUBSTRATE_TEMPLATE=eve-base npm test
 
 `proto/` is copied from ate-env at the commit in [`docker/Dockerfile`](docker/Dockerfile). When you update one, update the other and run `npm run generate`.
 
-To release, set the version in `package.json`, then push a matching tag such as `v0.1.0`. That publishes the three images and the npm package.
+To release, set the version in `package.json`, then push a matching tag such as `v0.1.0`. That publishes the npm package.
 
 ## License
 

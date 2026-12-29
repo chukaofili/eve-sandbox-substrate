@@ -29,7 +29,8 @@ spec:
       serviceAccountName: ate-env-api
       containers:
         - name: ate-env-api
-          image: ghcr.io/chukaofili/ate-env-api:0.1.0
+          # The image you built from docker/Dockerfile.
+          image: registry.example.com/ate-env-api:1.0.0
           args:
             - -listen=0.0.0.0:7777
             - -ateapi=api.ate-system.svc.cluster.local:443

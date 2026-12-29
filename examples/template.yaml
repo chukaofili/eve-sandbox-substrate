@@ -5,8 +5,8 @@ metadata:
   name: eve-base
 containers:
   - name: guest
-    # Substrate needs a digest, not a tag.
-    image: ghcr.io/chukaofili/eve-sandbox-base@sha256:<digest>
+    # The image you built from docker/Dockerfile. Substrate needs a digest, not a tag.
+    image: registry.example.com/eve-sandbox-base@sha256:<digest>
     command: ["/usr/local/bin/ate-env-guest", "-workspace", "/"]
     wakeupProbe:
       httpGet:
